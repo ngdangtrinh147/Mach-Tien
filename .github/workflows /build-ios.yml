@@ -1,0 +1,67 @@
+name: Build iOS IPA (No PC)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+
+    steps:
+      - name: 1. Tải code từ GitHub
+        uses: actions/checkout@v4
+
+      - name: 2. Cài Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 3. Gom file web và chuẩn bị assets icon
+        run: |
+          mkdir -p www assets
+          cp index.html www/
+          if [ -f icon.png ]; then
+            cp icon.png www/
+            cp icon.png assets/icon-only.png
+            cp icon.png assets/icon-foreground.png
+            cp icon.png assets/icon-background.png
+          fi
+
+      - name: 4. Tạo dự án iOS tự động bằng Capacitor v6 + Gắn App Icon
+        run: |
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/ios@6 @capacitor/assets
+          npx cap init "QuanLyChiTieu" "com.dangtrinh.chitieupwa" --web-dir www
+          npx cap add ios
+          if [ -f assets/icon-only.png ]; then
+            npx capacitor-assets generate --ios
+          fi
+          sed -i '' "s/platform :ios, '.*'/platform :ios, '14.0'/g" ios/App/Podfile
+          npx cap sync ios
+
+      - name: 5. Build file .app bằng Xcode (Dùng workspace, không ký)
+        run: |
+          cd ios/App
+          pod install --repo-update
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_IDENTITY="" \
+            clean build
+
+      - name: 6. Đóng gói thành file .ipa
+        run: |
+          mkdir -p Payload
+          cp -r ios/App/build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -r MachTien.ipa Payload
+
+      - name: 7. Xuất file .ipa để tải về
+        uses: actions/upload-artifact@v4
+        with:
+          name: MachTien
+          path: MachTien.ipa
